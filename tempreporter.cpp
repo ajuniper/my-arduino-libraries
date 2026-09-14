@@ -11,6 +11,9 @@
 #include <DHT11.h>
 #define myDHT11_t DHT11
 #endif
+#include <Wire.h>
+#include <Adafruit_Sensor.h>
+#include <Adafruit_BME280.h>
 
 #ifdef ESP8266
 #include <ESP8266HTTPClient.h>
@@ -80,6 +83,9 @@ class mysensor {
         // is reporting enabled for this channel?
         bool enable;
 };
+
+/////////////////////////////////////
+// DS18B20
 class mysensor_ds18b20 : public mysensor {
     public:
         mysensor_ds18b20(DallasTemperature * s, const DeviceAddress &a) : bus(s) {
@@ -101,6 +107,8 @@ class mysensor_ds18b20 : public mysensor {
         DeviceAddress da;
         DallasTemperature * bus;
 };
+/////////////////////////////////////
+// DHT11
 class mysensor_dht11_temp : public mysensor {
     public:
         mysensor_dht11_temp(int pin, myDHT11_t * d) : dht11(d) {
@@ -133,7 +141,43 @@ class mysensor_dht11_humidity : public mysensor {
     private:
         myDHT11_t * dht11;
 };
+/////////////////////////////////////
+// BME280
+class mysensor_bme280_temp : public mysensor {
+    public:
+        mysensor_bme280_temp(int pin, Adafruit_BME280 * d) : bme280(d) {
+            char a[20];
+            sprintf(a,"bme280.t.%d",pin);
+            setAddr(a);
+        }
+        virtual void updateReading() {
+            // TODO error handling
+            lastReading = bme280->readTemperature();
+            if (isnan(lastReading)) { lastReading = 999; }
+        };
+        virtual ~mysensor_bme280_temp() {}
+    private:
+        Adafruit_BME280 * bme280;
+};
+class mysensor_bme280_humidity : public mysensor {
+    public:
+        mysensor_bme280_humidity(int pin, Adafruit_BME280 * d) : bme280(d), mysensor("humidity") {
+            char a[20];
+            sprintf(a,"bme280.h.%d",pin);
+            setAddr(a);
+        }
+        virtual void updateReading() {
+            // TODO error handling
+            lastReading = bme280->readHumidity();
+            if (isnan(lastReading)) { lastReading = 999; }
+        };
+        virtual ~mysensor_bme280_humidity() {}
+    private:
+        Adafruit_BME280 * bme280;
+};
 
+/////////////////////////////////////
+// Fake sensors
 // fake sensor has no address just a name and value
 class mysensor_fake : public mysensor {
     public:
@@ -153,6 +197,10 @@ static DallasTemperature * sensors = NULL;
 
 // dht11 sensor
 static myDHT11_t * dht11 = NULL;
+
+// bme280 sensor
+static TwoWire * i2cbus = NULL;
+static Adafruit_BME280 * bme280 = NULL;
 
 static const int max_sensors = 10;
 static mysensor * sensorAddrs[max_sensors];
@@ -253,6 +301,9 @@ static const char * handleConfigPin(const char * name, const String & id, int &v
         // all ok, save the value
         return NULL;
     } else if (id == "18b20") {
+        // all ok, save the value
+        return NULL;
+    } else if (id == "bme280") {
         // all ok, save the value
         return NULL;
     } else {
@@ -466,6 +517,10 @@ time_t TR_report_data(void)
         if (sensors) {
             scan_onewire(false);
         }
+        if (bme280) {
+            bme280->takeForcedMeasurement();
+        }
+
         return now+60;
     }
 
@@ -559,6 +614,34 @@ void TR_init(AsyncWebServer & server, bool run_in_loop, bool isColdBoot){
 #endif
         add_sensor(new mysensor_dht11_temp(pin, dht11), isColdBoot);
         add_sensor(new mysensor_dht11_humidity(pin, dht11), isColdBoot);
+    }
+
+    pin = MyCfgGetInt("trpin","bme280",-1);
+    if (pin != -1) {
+        // decimal AAADDCC
+        // e.g. 1182122 is clock=22, data=21, addr=0x76
+        int scl = pin % 100;
+        int sda = (pin / 100) % 100;
+        int addr = (pin / 10000);
+        i2cbus = new TwoWire(0);
+        i2cbus->begin(sda, scl, 100000);
+        bme280 = new Adafruit_BME280;
+        bool status = bme280->begin(addr, i2cbus);
+        if (!status) {
+            char msgbuf[80];
+            sprintf(msgbuf,"Failed to find BME280 at %d %d %x", scl, sda, addr);
+            Serial.println(msgbuf);
+            syslogf(msgbuf);
+        } else {
+            // Set to forced mode via setSampling
+            bme280->setSampling(Adafruit_BME280::MODE_FORCED,
+                                Adafruit_BME280::SAMPLING_X1, // temperature
+                                Adafruit_BME280::SAMPLING_X1, // pressure
+                                Adafruit_BME280::SAMPLING_X1, // humidity
+                                Adafruit_BME280::FILTER_OFF);
+            add_sensor(new mysensor_bme280_temp(pin, bme280), isColdBoot);
+            add_sensor(new mysensor_bme280_humidity(pin, bme280), isColdBoot);
+        }
     }
 
     if (numberOfDevices == 0) {
