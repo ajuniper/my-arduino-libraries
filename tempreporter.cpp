@@ -152,6 +152,7 @@ class mysensor_bme280_temp : public mysensor {
         }
         virtual void updateReading() {
             // TODO error handling
+            bme280->takeForcedMeasurement();
             lastReading = bme280->readTemperature();
             if (isnan(lastReading)) { lastReading = 999; }
         };
@@ -516,9 +517,6 @@ time_t TR_report_data(void)
         // if we are using onewire then have another scan
         if (sensors) {
             scan_onewire(false);
-        }
-        if (bme280) {
-            bme280->takeForcedMeasurement();
         }
 
         return now+60;
