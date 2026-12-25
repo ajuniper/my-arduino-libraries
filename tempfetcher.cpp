@@ -169,6 +169,7 @@ static bool TF_get_forecast()
     ArudinoStreamParser parser;
     WeatherForecast custom_handler;
     parser.setHandler(&custom_handler);
+    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
     http.begin(*client, weather_url);
     http.useHTTP10();
     int httpCode = http.GET();
