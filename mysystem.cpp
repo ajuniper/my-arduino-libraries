@@ -2,12 +2,13 @@
 #include <Arduino.h>
 #include <mysystem.h>
 #include <mywebserver.h>
-#include "LittleFS.h"
-#include "SPIFFS.h"
 #include <mysyslog.h>
 #ifdef ESP8266
 #include <Esp.h>
+#include <FS.h>
 #else
+#include "LittleFS.h"
+#include "SPIFFS.h"
 #include <esp_system.h>
 #include <esp_core_dump.h>
 #include <esp_partition.h>
@@ -208,7 +209,7 @@ static void serve_status_get(AsyncWebServerRequest *request) {
     //vTaskGetRunTimeStats(b);
     //x += b;
     x += "\n</pre></body></html>";
-    response = request->beginResponse(200, "text/plain", x);
+    response = request->beginResponse(200, "text/html", x);
     response->addHeader("Connection", "close");
     request->send(response);
 }
